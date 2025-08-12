@@ -1,0 +1,111 @@
+version: '3.8'
+
+services:
+  # Ollama Service
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # OpenWebUI Service
+  openwebui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: openwebui
+    ports:
+      - "8080:8080"
+    volumes:
+      - openwebui_data:/app/backend/data
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - WEBUI_SECRET_KEY=your-secret-key-change-this
+      - WEBUI_AUTH=false  # Set to true for production
+      - ENABLE_SIGNUP=true
+      - DEFAULT_MODELS=llama3.2
+      - WEBUI_NAME=Thunderbird Email Assistant
+    restart: unless-stopped
+    depends_on:
+      - ollama
+
+  # N8N Service
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n_workflows:/workflows
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=false  # Set to true for production
+      - N8N_BASIC_AUTH_USER=admin
+      - N8N_BASIC_AUTH_PASSWORD=password
+      - N8N_HOST=0.0.0.0
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - NODE_ENV=production
+      - WEBHOOK_URL=http://localhost:5678/
+      - N8N_PERSONALIZATION_ENABLED=false
+    restart: unless-stopped
+
+  # Thunderbird Email Processor
+  thunderbird-processor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: thunderbird-processor
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./:/app
+      - /home/notme/snap/thunderbird/common/.thunderbird:/thunderbird:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OLLAMA_URL=http://ollama:11434
+      - OPENWEBUI_URL=http://openwebui:8080
+      - N8N_WEBHOOK_URL=http://n8n:5678/webhook
+      - PROFILE_PATH=/thunderbird/svrsnmek.default
+    restart: unless-stopped
+    depends_on:
+      - ollama
+      - openwebui
+      - n8n
+    command: python3 /app/thunderbird_unified_integration.py --profile /thunderbird/svrsnmek.default --ollama-url http://ollama:11434 --openwebui-url http://openwebui:8080 --n8n-webhook http://n8n:5678/webhook
+
+  # Optional: Nginx reverse proxy
+  nginx:
+    image: nginx:alpine
+    container_name: nginx-proxy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    restart: unless-stopped
+    depends_on:
+      - thunderbird-processor
+      - openwebui
+      - n8n
+
+volumes:
+  ollama_data:
+  openwebui_data:
+  n8n_data:
+
+networks:
+  default:
+    name: thunderbird-integration
+    driver: bridge

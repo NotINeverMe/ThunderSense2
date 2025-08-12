@@ -1,0 +1,154 @@
+{
+  "name": "Thunderbird Email Processing Workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "trigger-node",
+      "name": "Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://localhost:5000/folders",
+        "options": {}
+      },
+      "id": "list-folders",
+      "name": "List Email Folders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5000/emails",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "folder",
+              "value": "={{ $json.folders[0].path }}"
+            },
+            {
+              "name": "limit",
+              "value": "10"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-emails",
+      "name": "Get Emails from INBOX",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5000/analyze",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "folder",
+              "value": "={{ $node['List Email Folders'].json.folders[0].path }}"
+            },
+            {
+              "name": "analysis_type",
+              "value": "actions"
+            },
+            {
+              "name": "llm",
+              "value": "{\n  \"provider\": \"ollama\",\n  \"model\": \"llama3.2\",\n  \"url\": \"http://localhost:11434\"\n}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "analyze-emails",
+      "name": "Extract Action Items",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "summary",
+              "value": "={{ $json.response }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "format-output",
+      "name": "Format Results",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [1050, 300]
+    }
+  ],
+  "connections": {
+    "trigger-node": {
+      "main": [
+        [
+          {
+            "node": "list-folders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "list-folders": {
+      "main": [
+        [
+          {
+            "node": "get-emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get-emails": {
+      "main": [
+        [
+          {
+            "node": "analyze-emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "analyze-emails": {
+      "main": [
+        [
+          {
+            "node": "format-output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateId": "thunderbird-email-processor"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 0,
+  "tags": []
+}
